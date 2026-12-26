@@ -1,0 +1,70 @@
+name: velta-cli manifest
+
+on:
+  schedule:
+    - cron: "*/20 * * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "bucket/velta-cli.json"
+      - "tools/update_velta_cli.py"
+      - ".github/workflows/update.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      changed: ${{ steps.bump.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Update manifest from newest cli-v* release
+        id: bump
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 tools/update_velta_cli.py
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add bucket/velta-cli.json
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            ver=$(python3 -c 'import json; print(json.load(open("bucket/velta-cli.json"))["version"])')
+            git commit -m "chore: velta-cli $ver"
+            git push
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  verify:
+    needs: update
+    if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || needs.update.outputs.changed == 'true') }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Scoop install, run, uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Get-Command scoop -ErrorAction SilentlyContinue)) {
+            $env:PATH = "$env:USERPROFILE\scoop\shims;C:\ProgramData\scoop\shims;$env:PATH"
+          }
+          if (-not (Get-Command scoop -ErrorAction SilentlyContinue)) {
+            Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force
+            Invoke-RestMethod -Uri https://get.scoop.sh | Invoke-Expression
+            $env:PATH = "$env:USERPROFILE\scoop\shims;$env:PATH"
+          }
+          scoop install "$PWD\bucket\velta-cli.json"
+          $ver = (Get-Content bucket\velta-cli.json -Raw | ConvertFrom-Json).version
+          $out = (& velta --version | Out-String)
+          Write-Host $out
+          if ($out -notmatch [regex]::Escape($ver)) { throw "version mismatch: $out vs $ver" }
+          scoop uninstall velta-cli
