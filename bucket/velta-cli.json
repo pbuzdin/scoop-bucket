@@ -1,0 +1,9 @@
+{
+    "version": "1.0.1",
+    "description": "Minimal, secure CLI and TUI for Velta",
+    "homepage": "https://github.com/pbuzdin/velta",
+    "license": "GPL-3.0-only",
+    "url": "https://github.com/pbuzdin/velta/releases/download/cli-v1.0.1/velta-1.0.1-windows-x86_64.zip",
+    "hash": "6da27c608ec417d9c735d145bb61c8007e7df5280929b86631414ef38b183d8f",
+    "bin": "velta.exe"
+}
